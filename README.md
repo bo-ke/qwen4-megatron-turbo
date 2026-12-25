@@ -5,7 +5,7 @@ High-throughput **Qwen4-Exp / Hybrid-MoE (GDN + QSA + 256-expert MoE + GatedResi
 Reproduces **`~8,400–9,080 tok/s/GPU`** at **256k context (`TP1 × CP8 × EP8`, `gbs=4`)** on a single 8× Hopper 80GB node directly on top of unmodified `NVIDIA/Megatron-LM` (verified on commit `612a1f2cb` as well as `main + PR 1–4`).
 
 > **Two-Track Open-Source Strategy**
-> - **Track 1 (Upstream PRs to `NVIDIA/Megatron-LM`)**: Core model-enablement primitives (`qsa-kernels`, `cp-recompute-ple`, `fused-ops-engram-offload`, `chunked-lm-head`) are submitted cleanly to `megatron/bridge/models/qwen/qwen4_exp/` with zero changes to `megatron/core/`.
+> - **Track 1 (Upstream PRs to `NVIDIA/Megatron-LM`, tracking issue [#11011](https://github.com/NVIDIA/Megatron-LM/issues/11011))**: Core model-enablement primitives — QSA Triton kernels ([#11012](https://github.com/NVIDIA/Megatron-LM/pull/11012)), CP>1 / Triton PLE halo conv / recompute ([#11013](https://github.com/NVIDIA/Megatron-LM/pull/11013)), fused GDN/GR ops & Engram CPU offload ([#11014](https://github.com/NVIDIA/Megatron-LM/pull/11014)), and sequence-chunked LM-Head ([#11015](https://github.com/NVIDIA/Megatron-LM/pull/11015)) — submitted cleanly to `megatron/bridge/models/qwen/qwen4_exp/` with zero changes to `megatron/core/`.
 > - **Track 2 (This Repo — Day-1 Full-Speed Reproducibility)**: Packages the cross-repo high-throughput stack (`striped_zigzag` CP, `qsa_cache_recompute`, vectorized CUDA Radix Top-K, SonicMoE zero-gather experts, deduplicated & FP8 MoE AllToAll, fast GDN Triton kernels, Z-local FP8 GDN A2A, opt-in delayed-amax FP8 dense linear, and async CPU-offloaded Muon) as a zero-invasion, strictly opt-in `pip install` plugin on top of unmodified `NVIDIA/Megatron-LM`.
 
 ---
