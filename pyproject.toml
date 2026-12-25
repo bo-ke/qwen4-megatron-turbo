@@ -21,3 +21,6 @@ dev = ["pytest>=8.0"]
 
 [tool.setuptools.packages.find]
 include = ["qwen4_turbo*"]
+
+[tool.setuptools.package-data]
+"qwen4_turbo.qwen4" = ["csrc/*.cu"]

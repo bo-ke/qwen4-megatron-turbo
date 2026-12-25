@@ -2160,6 +2160,8 @@ def apply_qsa_gqa_path(enabled: bool = True, bwd_mode: str = "csr") -> None:
         return out.reshape(S_q, B, hq * dv)
 
     QSACoreAttention._flex_forward = _flex_forward
+    if hasattr(QSACoreAttention, "_triton_forward"):
+        QSACoreAttention._triton_forward = _flex_forward
     _wired = True
     logger.info(
         "[qwen4-qsa-attn] QSACoreAttention._flex_forward wired (enabled=%s, bwd_mode=%s)",

@@ -15,12 +15,21 @@ Usage::
 from __future__ import annotations
 
 import logging
+import os
 from dataclasses import dataclass
 from typing import Optional
 
 from qwen4_turbo.registry import installed, record, require, stats, summary
 
 logger = logging.getLogger(__name__)
+if os.environ.get("QWEN4_TURBO_VERBOSE", "0") in ("1", "true", "True"):
+    _pkg_logger = logging.getLogger("qwen4_turbo")
+    _pkg_logger.setLevel(logging.INFO)
+    _pkg_logger.propagate = False
+    if not _pkg_logger.handlers:
+        _h = logging.StreamHandler()
+        _h.setFormatter(logging.Formatter("[%(levelname)s] %(name)s: %(message)s"))
+        _pkg_logger.addHandler(_h)
 _aliases_registered = False
 _muon_installed = False
 
@@ -197,6 +206,13 @@ def apply_qwen4_turbo(
                 "moe_kernel_backend='sonicmoe' requires passing model_config=... to apply_qwen4_turbo()."
             )
         apply_moe_kernel_backend(model_config, "sonicmoe")
+
+    # Ensure GDN pre-GDR fusion is enabled on model_config when Z-local FP8 A2A / fast GDN are requested,
+    # otherwise gdn_zlocal_fp8_a2a silently falls back to the unfused path.
+    if model_config is not None and (cfg.gdn_zlocal_fp8_a2a or cfg.gdn_fast_kernels):
+        tr = getattr(model_config, "transformer", model_config)
+        if hasattr(tr, "gdn_pre_gated_delta_rule_fusion"):
+            tr.gdn_pre_gated_delta_rule_fusion = True
 
     if cfg.fp8_dense_linear:
         apply_fp8_dense_linear(enabled=True)

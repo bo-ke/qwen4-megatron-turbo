@@ -38,8 +38,12 @@ _MOCK_CU_CACHE: dict[tuple[int, int, torch.device], tuple[torch.Tensor, int]] = 
 
 
 def _build_synthetic_packed_cu(seq_len: int, device: torch.device) -> tuple[torch.Tensor, int]:
-    """Build realistic packed-THD ``cu_seqlens`` when running mock unpacked GPT data."""
-    doc_len = int(os.environ.get("QWEN4_TURBO_MOCK_DOC_LEN", str(seq_len)))
+    """Build realistic packed-THD ``cu_seqlens`` when running mock unpacked GPT data.
+
+    Defaults to 16k packed documents (matching real 256k SFT/midtrain packing). Set
+    ``QWEN4_TURBO_MOCK_DOC_LEN=262144`` to benchmark a single 256k document.
+    """
+    doc_len = int(os.environ.get("QWEN4_TURBO_MOCK_DOC_LEN", "16384"))
     doc_len = max(1024, min(seq_len, doc_len))
     key = (seq_len, doc_len, device)
     cached = _MOCK_CU_CACHE.get(key)

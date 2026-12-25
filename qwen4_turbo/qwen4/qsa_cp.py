@@ -1547,13 +1547,14 @@ def apply_qsa_ple_cp(cache_recompute: bool = True, cp_partition_mode: str = "zig
     qsa.QSAIndexer.__init__ = _indexer_init
 
     # 2) QwenSparseSelfAttention._can_skip_indexer: account for CP sharding.
-    def _can_skip_indexer(self, hidden_states: Tensor) -> bool:
+    def _can_skip_indexer(self, hidden_states: Tensor, packed_seq_params=None) -> bool:
         if self.config.qsa_force_sparse:
             return False
         sequence_length = hidden_states.shape[0]
         if self.config.sequence_parallel:
             sequence_length *= get_pg_size(self.pg_collection.tp)
-        sequence_length *= get_pg_size(self.pg_collection.cp)
+        cp_group = resolve_cp_group(self.pg_collection.cp, packed_seq_params)
+        sequence_length *= get_pg_size(cp_group)
         limit = self.indexer.block_topk * self.indexer.compress_ratio + self.indexer.compress_ratio - 1
         return 0 < sequence_length <= limit
 
@@ -1889,16 +1890,34 @@ def apply_qsa_ple_cp(cache_recompute: bool = True, cp_partition_mode: str = "zig
                     ag_box = None
                 k_full = _CPGatherUnzigzag.apply(key, cp_group, idx_u, idx_r, st_sz)
                 v_full = _CPGatherUnzigzag.apply(value, cp_group, idx_u, idx_r, st_sz)
-            return orig_core_fwd(
-                self,
-                query,
-                k_full,
-                v_full,
-                attention_mask,
-                attn_mask_type=attn_mask_type,
-                attention_bias=attention_bias,
-                packed_seq_params=packed_seq_params,
-            )
+            # Neutralize native PR 2 CPGatherUnzigzag inside orig_core_fwd when running on
+            # Megatron-LM main + PR 2 (we already gathered k_full, v_full above).
+            had_native_cp = hasattr(self, "_cp_group")
+            saved_native_cp = getattr(self, "_cp_group", None)
+            fwd_packed = packed_seq_params
+            if had_native_cp:
+                self._cp_group = None
+            if (
+                fwd_packed is not None
+                and getattr(fwd_packed, "local_cp_size", None) is not None
+            ):
+                from dataclasses import replace as _dc_replace
+
+                fwd_packed = _dc_replace(fwd_packed, local_cp_size=None, cp_group=None)
+            try:
+                return orig_core_fwd(
+                    self,
+                    query,
+                    k_full,
+                    v_full,
+                    attention_mask,
+                    attn_mask_type=attn_mask_type,
+                    attention_bias=attention_bias,
+                    packed_seq_params=fwd_packed,
+                )
+            finally:
+                if had_native_cp:
+                    self._cp_group = saved_native_cp
         if ag_box is not None:
             ag_box.discard()
         if get_pg_size(cp_group) > 1 and not is_sparse and _uses_custom_cp_runtime():
@@ -1970,7 +1989,7 @@ def apply_qsa_ple_cp(cache_recompute: bool = True, cp_partition_mode: str = "zig
             and packed_seq_params.qkv_format == "thd"
             and hidden_states.is_cuda
             and hidden_states.shape[1] == 1
-            and not self._can_skip_indexer(hidden_states)
+            and not self._can_skip_indexer(hidden_states, packed_seq_params)
         )
         if not can_overlap:
             return orig_qsa_fwd(

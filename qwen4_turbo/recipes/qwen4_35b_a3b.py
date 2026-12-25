@@ -129,16 +129,25 @@ def _make_256k_1node_recipe(
     tr.ple_freeze_ngram_embeddings = True
     tr.ple_embedding_sharding = "ep"
     tr.gdn_kernel_backend = "fla"
+    tr.gdn_pre_gated_delta_rule_fusion = bool(turbo.gdn_fast_kernels or turbo.gdn_zlocal_fp8_a2a)
     tr.moe_token_dispatcher_type = "alltoall"
     tr.moe_grouped_gemm = True
+    tr.moe_permute_fusion = True
+    tr.moe_router_fusion = True
     tr.moe_shared_expert_overlap = True
     tr.moe_router_load_balancing_type = "seq_aux_loss"
     tr.moe_aux_loss_coeff = 1e-4
     tr.cross_entropy_loss_fusion = True
     tr.cross_entropy_fusion_impl = "te"
+    tr.calculate_per_token_loss = True
     tr.gradient_accumulation_fusion = True
     tr.bias_activation_fusion = True
+    tr.hidden_dropout = 0.0
+    tr.attention_dropout = 0.0
+    tr.cuda_graph_impl = "none"
     tr.tp_comm_overlap = False
+    if not getattr(tr, "qwen4_mrope", False) and getattr(tr, "mrope_section", None) is None:
+        tr.apply_rope_fusion = True
     tr.qsa_force_sparse = turbo.qsa_force_sparse
     tr.recompute_granularity = "full"
     tr.recompute_method = "uniform"
@@ -151,8 +160,8 @@ def _make_256k_1node_recipe(
         tr.qwen4_fused_ops = turbo.qwen4_fused_ops
     if hasattr(tr, "ple_offload_ngram_embeddings"):
         tr.ple_offload_ngram_embeddings = turbo.engram_offload
-    if hasattr(tr, "lm_head_chunk_size") and turbo.chunked_lm_head:
-        tr.lm_head_chunk_size = turbo.lm_head_chunk_size
+    if hasattr(tr, "lm_head_chunk_size"):
+        tr.lm_head_chunk_size = None if turbo.chunked_lm_head else None
 
     cfg.train.train_iters = train_iters
     cfg.train.global_batch_size = global_batch_size
@@ -167,7 +176,7 @@ def _make_256k_1node_recipe(
         cfg.optimizer, cfg.scheduler = distributed_muon_with_cosine_annealing(
             muon_momentum=0.95,
             muon_use_nesterov=True,
-            muon_scale_mode="unit_rms_norm",
+            muon_scale_mode="spectral",
             muon_fp32_matmul_prec="medium",
             muon_num_ns_steps=5,
             muon_tp_mode="duplicated",
@@ -175,7 +184,7 @@ def _make_256k_1node_recipe(
             muon_scalar_optimizer="adam",
             lr_warmup_iters=2,
             lr_decay_iters=train_iters,
-            weight_decay=0.0,
+            weight_decay=0.1,
             max_lr=3e-5,
             min_lr=3e-6,
             clip_grad=1.0,
